@@ -17,3 +17,11 @@ intune-export-raw/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Hardware hashes identify a real device
+*.csv
+
+# Raw recordings before cleaning
+recordings-raw/
+*-raw.gif
+*-raw.mp4
