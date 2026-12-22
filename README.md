@@ -1,6 +1,6 @@
 # Intune and Defender Endpoint Lab
 
-> **Status: in progress.** Stage 1, Autopilot enrolment, is complete. This README is filled in as each stage is built.
+> **Status: in progress.** Stages 1 to 5 are built and tested. Still to come: ASR rules moved from Audit to Block after review, Conditional Access CA05 switched on after its report-only period, and the configuration exported as code.
 
 ## Summary
 
@@ -12,7 +12,7 @@ BrightKaka Tech is a fictional company used for my labs. This project manages an
 - **Detection and fix scripts** find and repair common problems
 - **Defender** onboarding, **attack surface reduction** rules (audited before blocking), and a **simulated threat** worked as a real incident
 
-It builds on my [Zero Trust identity lab](https://github.com/Brightkakatech/zero-trust-identity-lab): Conditional Access policy CA05 there only allows devices that this project marks as compliant.
+It builds on my [Zero Trust identity lab](https://github.com/Brightkakatech/zero-trust-identity-lab): Conditional Access policy CA05 only allows devices that this project marks as compliant.
 
 ## Architecture
 
@@ -22,7 +22,7 @@ It builds on my [Zero Trust identity lab](https://github.com/Brightkakatech/zero
 
 | Item | Detail |
 |---|---|
-| Licences | Intune, Entra ID P1 and Microsoft Defender, used through trial licences |
+| Licences | Intune, Entra ID P1, Microsoft Defender for Endpoint and Windows Enterprise rights (for Remediations), used through trial licences |
 | Lab device | Windows 11 Pro VM on Hyper-V (Generation 2, virtual TPM, Secure Boot), built with [scripts/New-LabVM.ps1](scripts/New-LabVM.ps1) |
 | Hyper-V host | Windows 10 or 11 Pro with virtualization-based security running. Hyper-V only gives a VM a virtual TPM when the host has it, and it needs Secure Boot on the host. |
 | Tools | Microsoft Win32 Content Prep Tool, PowerShell 7, Microsoft Graph PowerShell SDK |
@@ -35,11 +35,15 @@ The full plan, with every setting and the reason for it, is in [docs/endpoint-po
 | Area | Policy |
 |---|---|
 | Compliance | CMP01 Windows baseline compliance |
-| Encryption | ENC01 BitLocker OS drive |
+| Encryption | ENC01 BitLocker OS drive, with FIX01 for drives Windows had already started encrypting |
 | Security baseline | BSL01 Windows security baseline |
 | Updates | UPD01 Pilot ring, UPD02 Broad ring |
 | Defender | EDR01 Defender onboarding, ASR01 ASR rules |
 | Scripts | R01 Windows Update service, R02 Low disk space, R03 Defender signatures |
+| Apps | APP01 7-Zip (MSI), APP02 Notepad++ (EXE) |
+| Access | CA05 Require compliant Windows device (Conditional Access) |
+
+Every policy is assigned to the pilot group first, the same approach as the Conditional Access rings in Project 4.
 
 ## How it was built
 
@@ -78,21 +82,135 @@ The full plan, with every setting and the reason for it, is in [docs/endpoint-po
 
    ![The enrolled device in Intune](docs/screenshots/05-10-device-in-intune.png)
 
+### Stage 2: Compliance
+
+**Goal:** Intune decides whether a device is healthy enough to be trusted, and a device nobody has configured is not trusted by default.
+
+1. **Close the default gap.** A device with no compliance policy counts as compliant unless the tenant setting is changed. I changed "Mark devices with no compliance policy assigned as" to **Not compliant**.
+
+   | Before | After |
+   |---|---|
+   | ![Default: compliant](docs/screenshots/05-11a-compliance-default-before.png) | ![Changed: not compliant](docs/screenshots/05-11b-compliance-default-after.png) |
+
+2. **CMP01 Windows baseline compliance:** BitLocker, Secure Boot, code integrity, minimum OS 10.0.26100, a password, firewall, TPM, antivirus, antispyware and Defender real-time protection. A failing device is marked non-compliant immediately and the user is emailed after 1 day.
+
+   ![CMP01 settings](docs/screenshots/05-12-cmp01-compliance-policy.png)
+
+3. **Result:** all 12 checks Compliant on BK-W11-60085, once BitLocker was fixed in stage 3.
+
+   ![CMP01 all compliant](docs/screenshots/05-22-cmp01-all-compliant.png)
+
+### Stage 3: BitLocker and the security baseline
+
+**Goal:** the drive is encrypted silently with a strong method, the recovery key is stored in Entra ID, and Microsoft's security baseline is applied after review, not blindly.
+
+1. **ENC01 BitLocker OS drive:** XTS-AES 256, TPM only (no PIN, so a standard user is never asked anything), silent encryption, recovery key saved to Entra ID before encryption starts, and recovery password rotation.
+
+   ![ENC01 settings](docs/screenshots/05-15-enc01-bitlocker-policy.png)
+
+2. **The policy succeeded, but the drive was not protected.** Windows had already started its own encryption during setup, with XTS-AES 128 and no protector, so the drive sat at "BitLocker waiting for activation". The encryption report said why: the method differed from the policy and the TPM was not used.
+
+   | On the device | In the encryption report |
+   |---|---|
+   | ![Waiting for activation](docs/screenshots/05-14-vm-bitlocker-waiting-for-activation.png) | ![Status details](docs/screenshots/05-17-encryption-report-status-details.png) |
+
+3. **FIX01, a targeted platform script.** Intune does not re-encrypt a drive that is already encrypted, so I wrote [Reset-BitLockerWaitingForActivation.ps1](scripts/fixes/Reset-BitLockerWaitingForActivation.ps1). It runs as SYSTEM and decrypts the drive **only** when protection is off and the method is wrong. A properly protected drive is never touched.
+
+   ![FIX01 platform script](docs/screenshots/05-18-fix01-platform-script.png)
+
+   The script's own log shows both cases: the first run decrypted the drive, and a later run on the fixed drive changed nothing ([full log](docs/evidence/fix01-reset-bitlocker-log.txt)):
+
+   ```
+   Before: VolumeStatus=FullyEncrypted ProtectionStatus=Off EncryptionMethod=XtsAes128 Protectors=0
+   Unprotected volume with XtsAes128, policy requires XtsAes256. Starting decryption.
+   ...
+   Before: VolumeStatus=FullyEncrypted ProtectionStatus=On EncryptionMethod=XtsAes256 Protectors=2
+   Protection is On. The drive is properly protected, so nothing is changed.
+   ```
+
+4. **Result:** after decryption and one more blocker (see "What broke"), ENC01 encrypted the drive with XTS-AES 256 and a TPM protector, and the recovery key appeared in Entra ID.
+
+   | On the device | Recovery key in Entra ID |
+   |---|---|
+   | ![BitLocker on](docs/screenshots/05-20-vm-bitlocker-on.png) | ![Recovery key escrowed](docs/screenshots/05-21-recovery-key-escrowed.png) |
+
+   ![Encryption status: success](docs/screenshots/05-24-encryption-status-success.png)
+
+5. **BSL01 Windows security baseline.** Before assigning it, I removed the attack surface reduction rules (ASR01 owns them) and recorded every other decision in the [policy plan](docs/endpoint-policy-plan.md#3-security-baseline-bsl01-windows-security-baseline). The baseline's 14 character minimum forced Alice to create a new PIN at her next sign-in, which is the kind of user impact worth knowing about before a wider rollout.
+
+   ![BSL01 Defender section](docs/screenshots/05-25-bsl01-security-baseline.png)
+
+6. **Result:** the device view of all 356 settings shows two errors, both on the VM's hardware security features. They are explained in "Known limitations".
+
+   ![BSL01 errors on the VM](docs/screenshots/05-41-bsl01-system-errors.png)
+
+### Stage 4: Defender for Endpoint
+
+**Goal:** the device reports to Defender, risky behaviour is audited before it is blocked, and a threat on the device turns into a case that is investigated and closed.
+
+1. **Connect Defender and Intune.** In the Defender portal I turned on the Microsoft Intune connection and tamper protection, then turned on the Windows connector in Intune.
+
+2. **EDR01 Defender onboarding:** the onboarding package comes straight from the connector, assigned to `Intune-Pilot-Devices`. The device appeared in the Defender inventory without touching it.
+
+   ![Device onboarded in Defender](docs/screenshots/05-30-defender-device-onboarded.png)
+
+3. **ASR01 attack surface reduction rules:** 18 rules in **Audit**, so they log what they would block without breaking anything. They move to Block after the audit events are reviewed.
+
+   ![ASR01 rules in Audit](docs/screenshots/05-29-asr01-audit-review.png)
+
+4. **Simulated threat.** I saved the EICAR test file on the device as Alice. Defender quarantined it within seconds and a case appeared in the portal about a minute later. I triaged it and closed it as **Benign Positive: Security testing** with a written reason. The full write-up is in [docs/incident-report.md](docs/incident-report.md).
+
+   | Case in the portal | Closed with a reason |
+   |---|---|
+   | ![Defender case](docs/screenshots/05-32-defender-incident.png) | ![Case closed](docs/screenshots/05-35-incident-closed.png) |
+
+### Stage 5: Apps, remediations and access
+
+1. **Win32 apps.** 7-Zip (MSI, detected by product code) and Notepad++ (EXE, detected by its program file) were packaged with the Win32 Content Prep Tool, with installer signatures and hashes recorded first. Both installed silently as Required apps. Details in [docs/win32-apps.md](docs/win32-apps.md).
+
+   ![APP01 installed](docs/screenshots/05-39-app01-installed.png)
+
+2. **Remediations R01 to R03.** Each pair has a detection script and a fix script, running every hour as SYSTEM. On the healthy pilot device all three report "without issues".
+
+   ![Remediations active](docs/screenshots/05-38-remediations-active.png)
+
+3. **CA05 Require compliant Windows device**, in **report-only** first. It targets the pilot user on Windows, for all resources, and excludes the break-glass accounts. Alice's first sign-in to Office from the compliant device shows "Report-only: Success": the policy would have let her in.
+
+   ![CA05 report-only result](docs/screenshots/05-28-ca05-report-only-success.png)
+
 ## Results
 
-_Screenshots and results, added during testing._
+| Test | Expected | Result |
+|---|---|---|
+| New device set up by Autopilot | Entra joined, enrolled, user is not local admin | Pass |
+| Device with no policy | Not compliant | Pass (tenant default changed) |
+| CMP01 on the pilot device | Compliant | Pass, 12 of 12 |
+| BitLocker | XTS-AES 256, TPM protector, key in Entra ID | Pass, after FIX01 |
+| FIX01 on a protected drive | Changes nothing | Pass (second log entry) |
+| BSL01 | Applied after review | Applied, 2 settings fail on the VM (known limitation) |
+| EDR01 | Device in Defender inventory | Pass |
+| ASR01 | 18 rules in Audit | Pass |
+| EICAR test | Quarantined, case created, case closed | Pass, case in about a minute |
+| APP01 and APP02 | Installed silently | Pass |
+| R01 to R03 | Run hourly, report healthy device | Pass |
+| CA05 report-only | Compliant device would be allowed | Pass |
 
 ## What broke and what I learned
 
 - **The first host could not give a VM a TPM.** Hyper-V on Windows 10 needs virtualization-based security on the host, which needs Secure Boot, and that laptop's firmware does not offer it. I moved the VM to a desktop that does, instead of skipping the TPM and losing BitLocker and compliance.
 - **The online hardware ID upload registered my admin account on the device.** The sign-in used during setup added the account to Windows (`WorkplaceJoined : YES`), which would have confused Autopilot. I rolled back to the clean checkpoint, deleted the stray device from Entra, and switched to the CSV import that hardware suppliers and IT teams use for bulk registration.
-- **A device with no compliance policy counts as compliant.** That is the tenant default. Left alone, an unconfigured laptop would pass CA05. The compliance stage changes it to Not compliant.
+- **A device with no compliance policy counts as compliant.** That is the tenant default. Left alone, an unconfigured laptop would pass CA05. I changed it to Not compliant before creating CMP01.
+- **Windows encrypted the drive before the policy arrived.** Automatic device encryption left the drive half done, with the wrong method and no protector, and the BitLocker policy reported success while the drive stayed unprotected. The encryption report's status details showed the real cause. FIX01 fixes only that exact state, so it is safe to leave assigned.
+- **A mounted ISO stopped BitLocker from starting.** After FIX01 decrypted the drive, encryption still did not begin. The Windows install ISO was still attached to the VM's DVD drive, and BitLocker will not start while bootable media is present. Removing it was enough.
+- **Compliance looked wrong until a restart.** CMP01 kept showing BitLocker as not compliant after the drive was encrypted. That check comes from Device Health Attestation, which is only measured at boot. One restart and a sync fixed it.
+- **The baseline changed the user's sign-in.** BSL01's 14 character minimum made Alice's old PIN invalid, so she had to create a new one at her next sign-in. In a real rollout, users would be told before the baseline reaches them.
 
 ## Known limitations
 
-- **Remediations licensing:** Remediations require Windows Enterprise E3/E5 (or equivalent). Business Premium is not on Microsoft's list, so the scripts may be deployed as Platform scripts instead.
+- **BSL01 on a VM:** 2 settings fail with error 65000, Enable Virtualization Based Security and Hypervisor Enforced Code Integrity. VBS runs in the VM after turning on nested virtualization, but the baseline asks for DMA protection and a UEFI lock, which a Hyper-V guest cannot provide (Kernel DMA Protection: Off). On physical hardware these apply. In production, VMs would get an assignment filter and a documented exception rather than a weaker baseline for every device. Credential Guard is not applicable, because the VM runs Windows 11 Pro.
 - **One device:** policies are tested on a single VM. The broad update ring is designed but not assigned.
-- **Short ASR review:** 3 to 5 days of audit data on one device, enough to show the method.
+- **Short ASR review:** a few days of audit data on one device, enough to show the method.
+- **Remediations only proven on a healthy device so far:** all three report "without issues". A deliberate break test is still to come.
 
 ## Teardown
 
@@ -104,13 +222,15 @@ _Added at the end._
 README.md
 docs/
   endpoint-policy-plan.md   every setting and the reason for it
-  win32-apps.md             packaging details for each app
+  win32-apps.md             packaging details and results for each app
   incident-report.md        the simulated Defender incident
+  evidence/                 logs from scripts that ran on the device
   diagrams/                 architecture diagram
   demos/                    recordings of each stage
   screenshots/              evidence for each stage
 scripts/
   New-LabVM.ps1             builds the Hyper-V lab VM with a virtual TPM
+  fixes/                    one-off fixes deployed as platform scripts
   remediations/             detection and fix script pairs
 intune-export/              exported Intune configuration (sanitised)
 ```

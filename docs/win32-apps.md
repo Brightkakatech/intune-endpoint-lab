@@ -95,9 +95,15 @@ Get-ChildItem D:\Packaging\Source -Recurse -File | Get-FileHash -Algorithm SHA25
 
 **Why this matters:** an installer deployed through Intune runs as SYSTEM on every assigned device. A tampered installer would spread malware to the whole fleet at once, which is how software supply chain attacks work. Checking signatures, using only official sources and recording hashes reduces that risk.
 
-## Results (filled in during the trial)
+## Results
 
 | App | Uploaded | Assigned | Installed on VM | Notes |
 |---|---|---|---|---|
-| APP01 7-Zip | | | | |
-| APP02 Notepad++ | | | | |
+| APP01 7-Zip | 22 Dec 2026 | Required, Intune-Pilot-Devices | Yes, 26.05.00.0, about 20 minutes after assignment | Detected by MSI product code |
+| APP02 Notepad++ | 22 Dec 2026 | Required, Intune-Pilot-Devices | Yes, 8.9.8, same check-in as APP01 | Detected by file rule on `notepad++.exe` |
+
+Both installs ran silently as SYSTEM while Alice, a standard user, was signed in. No one touched the device.
+
+![APP01 installed](screenshots/05-39-app01-installed.png)
+
+![APP02 installed](screenshots/05-40-app02-installed.png)

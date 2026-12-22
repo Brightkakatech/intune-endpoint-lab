@@ -1,0 +1,5 @@
+2026-12-01T05:03:48 Before: VolumeStatus=FullyEncrypted ProtectionStatus=Off EncryptionMethod=XtsAes128 Protectors=0
+2026-12-01T05:03:48 Unprotected volume with XtsAes128, policy requires XtsAes256. Starting decryption.
+2026-12-01T05:03:48 Decryption started. The Intune BitLocker policy will encrypt the drive again on a later check-in.
+2026-12-03T10:44:25 Before: VolumeStatus=FullyEncrypted ProtectionStatus=On EncryptionMethod=XtsAes256 Protectors=2
+2026-12-03T10:44:25 Protection is On. The drive is properly protected, so nothing is changed.

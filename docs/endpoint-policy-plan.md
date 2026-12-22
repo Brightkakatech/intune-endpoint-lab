@@ -1,7 +1,7 @@
 # Endpoint policy plan
 
 BrightKaka Tech: Intune and Defender endpoint lab
-Status: **Draft (pre-trial)**. Actual results are recorded during the trial.
+Status: **Applied.** Every policy below is live on the pilot device. Results are recorded in each section and in the [README](../README.md#results).
 
 ## How the pieces fit together
 
@@ -21,7 +21,7 @@ Status: **Draft (pre-trial)**. Actual results are recorded during the trial.
 | Group | Members | Used for |
 |---|---|---|
 | Intune-Pilot-Users | alice, bob | User-targeted policies, MDM enrolment scope |
-| Intune-Pilot-Devices | The lab VM (added after Autopilot registration) | Device-targeted policies, Autopilot profile |
+| Intune-Pilot-Devices | Dynamic: Autopilot devices with group tag `BK-PILOT` (the lab VM) | Device-targeted policies, Autopilot profile |
 
 ## 1. Compliance policy: `CMP01 Windows baseline compliance`
 
@@ -41,7 +41,9 @@ Platform: Windows 10 and later. Assigned to: Intune-Pilot-Devices.
 
 **Actions for non-compliance:** mark the device non-compliant immediately, and email the user after 1 day (needs a notification message template).
 
-**Tenant-wide setting** (Endpoint security → Device compliance → Compliance policy settings): set **"Mark devices with no compliance policy assigned as"** to **Not compliant**. Otherwise a device that receives no policy counts as compliant by default, which is a gap attackers can use.
+**Tenant-wide setting** (Endpoint security → Device compliance → Compliance policy settings): set **"Mark devices with no compliance policy assigned as"** to **Not compliant**. Otherwise a device that receives no policy counts as compliant by default, which is a gap attackers can use. Validity period stays at 30 days.
+
+**Result:** all 12 settings Compliant on BK-W11-60085. The BitLocker check only updated after a restart, because it is read from Device Health Attestation at boot.
 
 ## 2. BitLocker policy: `ENC01 BitLocker OS drive`
 
@@ -57,6 +59,10 @@ Endpoint security → Disk encryption → BitLocker. Assigned to: Intune-Pilot-D
 | Save BitLocker recovery information to Microsoft Entra ID | Enabled | IT can recover the drive if the user is locked out |
 | Do not enable BitLocker until recovery information is stored | Enabled | Never encrypt a drive whose key could be lost |
 | Recovery password rotation | Refresh on for Entra-joined devices | A recovery key that was shown to someone is replaced afterwards |
+| Startup authentication | Require TPM. Startup key, PIN, and key and PIN: Do not allow | Silent encryption on a standard user device. A PIN would need user interaction at every boot. |
+| Allow BitLocker without a compatible TPM | False | A drive without a TPM protector is not accepted |
+
+**Result:** BitLocker on with XTS-AES 256, recovery key escrowed to Entra ID on 3 Dec 2026. It needed a fix first: Windows had already started its own encryption with XTS-AES 128 and no protector, and the policy does not re-encrypt a drive that is already encrypted. Platform script `FIX01` ([scripts/fixes](../scripts/fixes/Reset-BitLockerWaitingForActivation.ps1)) decrypts the drive only in that exact state, so ENC01 can start again. Its log is in [docs/evidence](evidence/fix01-reset-bitlocker-log.txt).
 
 ## 3. Security baseline: `BSL01 Windows security baseline`
 
@@ -65,13 +71,19 @@ Endpoint security → Security baselines → Security Baseline for Windows. Assi
 A baseline is Microsoft's recommended set of several hundred security settings. **Do not accept it blindly.** Before assigning:
 
 1. Read each category and note any setting that could break the lab (for example, remote access or local admin restrictions).
-2. Set the **BitLocker** category to *Not configured*, because ENC01 owns those settings.
-3. Record every setting you change from Microsoft's default, and why, in the table below.
+2. Remove anything another policy owns, so each setting has one owner.
+3. Record every decision, and why, in the table below.
 
-| Category | Setting changed | Microsoft default | Lab value | Reason |
+| Category | Setting | Microsoft default | Lab value | Reason |
 |---|---|---|---|---|
-| BitLocker | All settings | Configured | Not configured | Avoid conflicts with ENC01 |
-| | | | | |
+| Defender | All attack surface reduction rules | Configured | Not configured | ASR01 owns them, so they can be audited before blocking |
+| BitLocker | Deny write access to removable drives not protected by BitLocker | Configured | Kept | ENC01 only covers the OS drive, so there is no overlap. USB drives must be encrypted before data can be written to them. |
+| Device Lock | Minimum length 14, history 24 | Configured | Kept | Strong local sign-in. Side effect: Alice had to create a new PIN at the next sign-in. |
+| LAPS | Back up the local admin password to Entra ID only | Configured | Kept | Each device gets its own rotated admin password, readable only by authorised admins |
+| Device Guard | Virtualization Based Security, Hypervisor Enforced Code Integrity | Configured | Kept | Correct for physical devices. Fails on the lab VM, see the result below. |
+| Credential Guard | Enabled | Configured | Kept | Not applicable on the lab VM, which runs Windows 11 Pro. Credential Guard needs Enterprise. |
+
+**Result:** 2 settings fail on the VM, both with error 65000: Enable Virtualization Based Security and Hypervisor Enforced Code Integrity. VBS itself runs in the VM after turning on nested virtualization on the host, but the baseline asks for DMA protection and a UEFI lock, which a Hyper-V guest cannot provide (Kernel DMA Protection: Off). The baseline was not weakened to make the VM pass. In production, VMs would be targeted with an assignment filter and a documented exception.
 
 ## 4. Update rings
 
@@ -95,6 +107,10 @@ Devices → Windows → Update rings for Windows 10 and later.
 2. Intune → Endpoint security → Endpoint detection and response → create a policy. Onboarding package: **Auto from connector**. Assigned to: Intune-Pilot-Devices.
 3. Confirm the VM appears in the Defender portal's device inventory.
 
+Also turned on in the Defender portal: **Tamper protection**, so Defender settings cannot be switched off on the device.
+
+**Result:** EDR01 Succeeded. BK-W11-60085 appeared in the Defender device inventory about 90 minutes after the policy was created.
+
 ## 6. Attack surface reduction (ASR): `ASR01 ASR rules`
 
 Endpoint security → Attack surface reduction → Attack Surface Reduction Rules.
@@ -117,6 +133,13 @@ ASR rules block behaviours that malware commonly uses, such as an Office documen
 | Use advanced protection against ransomware | Audit | Block if no legitimate hits |
 | Block process creations originating from PSExec and WMI commands | Audit | Decide after review (can affect management tools) |
 | Block executable files from running unless they meet a prevalence, age, or trusted list criterion | Audit | Likely stays in Audit (often noisy) |
+| Block Adobe Reader from creating child processes | Audit | Block if no legitimate hits |
+| Block Office communication application from creating child processes | Audit | Block if no legitimate hits |
+| Block use of copied or impersonated system tools | Audit | Block if no legitimate hits |
+| Block rebooting machine in Safe Mode | Audit | Block if no legitimate hits |
+| Block Webshell creation for Servers | Not configured | Applies to servers only |
+
+18 rules in Audit, applied on 22 Dec 2026 (ASR01 Succeeded).
 
 **ASR audit review record** (filled in during the trial):
 
@@ -136,12 +159,18 @@ See `scripts/remediations/`. Each pair has a **detection** script (exit code 1 =
 | R02 | Low disk space on C: | Full disks cause update failures, crashes and support tickets |
 | R03 | Out-of-date Defender signatures | Antivirus with old signatures misses new threats |
 
-**Licensing note:** Remediations require Windows Enterprise E3/E5 (or Microsoft 365 E3/E5/F3, or Windows VDA). Microsoft 365 Business Premium is not on that list. If the tenant isn't eligible, the scripts are deployed as **Platform scripts** (run once) instead, and this limitation is stated in the README.
+**Licensing note:** Remediations require Windows Enterprise E3/E5 (included in Microsoft 365 E3/E5/F3, or Windows VDA). The tenant's Windows data licence confirmation is turned on in Tenant administration → Connectors and tokens → Windows data.
+
+Each pair runs as SYSTEM, 64-bit, signature check off, every hour, assigned to Intune-Pilot-Devices.
+
+**Result:** all three Active, 1 device without issues: the detection scripts ran and found the device healthy.
 
 ## 8. Win32 apps
 
-Planned in the next preparation session: see `docs/win32-apps.md`.
+APP01 7-Zip (MSI) and APP02 Notepad++ (EXE), both installed on the pilot device. See [docs/win32-apps.md](win32-apps.md).
 
 ## 9. Simulated incident
 
-Microsoft's safe test (the EICAR test file, or the evaluation simulations in the Defender portal), run only on the isolated lab VM. The incident is investigated, classified as a test, resolved and written up as a one-page incident report in `docs/incident-report.md`.
+Microsoft's safe test (the EICAR test file, or the evaluation simulations in the Defender portal), run only on the isolated lab VM. The incident is investigated, classified as a test, resolved and written up as a one-page incident report.
+
+**Result:** EICAR test on 22 Dec 2026, quarantined in seconds, case created about a minute later, closed as Benign Positive: Security testing. See [docs/incident-report.md](incident-report.md).
