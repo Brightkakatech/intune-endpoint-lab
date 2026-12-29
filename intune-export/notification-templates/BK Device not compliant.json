@@ -1,0 +1,17 @@
+{
+  "displayName": "BK Device not compliant",
+  "description": null,
+  "defaultLocale": "en-us",
+  "brandingOptions": "includeCompanyLogo,includeCompanyName,includeContactInformation",
+  "roleScopeTagIds": [
+    "0"
+  ],
+  "localizedNotificationMessages": [
+    {
+      "locale": "en-us",
+      "subject": "Your device does not meet BrightKaka Tech security requirements",
+      "messageTemplate": "Your work device is missing a required security setting. Open Company Portal to see what needs fixing, or contact the IT service desk",
+      "isDefault": true
+    }
+  ]
+}

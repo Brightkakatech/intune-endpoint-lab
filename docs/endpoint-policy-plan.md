@@ -101,6 +101,8 @@ Devices → Windows → Update rings for Windows 10 and later.
 
 **Why two rings?** A small pilot group gets updates first. If an update breaks something, it is caught before it reaches everyone. The broad ring is created to show the design, even though only one VM exists.
 
+**Result:** both rings created with the values above. UPD01 is assigned to Intune-Pilot-Devices, UPD02 is unassigned. Both are in `intune-export/`.
+
 ## 5. Defender onboarding: `EDR01 Defender onboarding`
 
 1. Microsoft Defender portal → Settings → Endpoints → Advanced features: turn on the **Microsoft Intune connection**.
@@ -115,37 +117,38 @@ Also turned on in the Defender portal: **Tamper protection**, so Defender settin
 
 Endpoint security → Attack surface reduction → Attack Surface Reduction Rules.
 
-ASR rules block behaviours that malware commonly uses, such as an Office document starting a script. **Every rule starts in Audit mode:** it logs what *would* have been blocked without blocking it. After reviewing the audit events, rules move to Block one by one.
+ASR rules block behaviours that malware commonly uses, such as an Office document starting a script. **Every rule starts in Audit mode:** it logs what *would* have been blocked without blocking it. After reviewing the audit events, rules move to Block.
 
-| Rule | Start | Plan after audit review |
+| Rule | Start | Final, after audit review |
 |---|---|---|
-| Block abuse of exploited vulnerable signed drivers | Audit | Block (Microsoft "standard protection" rule) |
-| Block credential stealing from the Windows local security authority subsystem (lsass.exe) | Audit | Block (standard protection rule) |
-| Block persistence through WMI event subscription | Audit | Block (standard protection rule) |
-| Block executable content from email client and webmail | Audit | Block if no legitimate hits |
-| Block all Office applications from creating child processes | Audit | Block if no legitimate hits |
-| Block Office applications from creating executable content | Audit | Block if no legitimate hits |
-| Block Office applications from injecting code into other processes | Audit | Block if no legitimate hits |
-| Block Win32 API calls from Office macros | Audit | Block if no legitimate hits |
-| Block JavaScript or VBScript from launching downloaded executable content | Audit | Block if no legitimate hits |
-| Block execution of potentially obfuscated scripts | Audit | Block if no legitimate hits |
-| Block untrusted and unsigned processes that run from USB | Audit | Block if no legitimate hits |
-| Use advanced protection against ransomware | Audit | Block if no legitimate hits |
-| Block process creations originating from PSExec and WMI commands | Audit | Decide after review (can affect management tools) |
-| Block executable files from running unless they meet a prevalence, age, or trusted list criterion | Audit | Likely stays in Audit (often noisy) |
-| Block Adobe Reader from creating child processes | Audit | Block if no legitimate hits |
-| Block Office communication application from creating child processes | Audit | Block if no legitimate hits |
-| Block use of copied or impersonated system tools | Audit | Block if no legitimate hits |
-| Block rebooting machine in Safe Mode | Audit | Block if no legitimate hits |
-| Block Webshell creation for Servers | Not configured | Applies to servers only |
+| Block abuse of exploited vulnerable signed drivers | Audit | **Block** |
+| Block credential stealing from the Windows local security authority subsystem (lsass.exe) | Audit | **Block** |
+| Block persistence through WMI event subscription | Audit | **Block** |
+| Block executable content from email client and webmail | Audit | **Block** |
+| Block all Office applications from creating child processes | Audit | **Block** |
+| Block Office applications from creating executable content | Audit | **Block** |
+| Block Office applications from injecting code into other processes | Audit | **Block** |
+| Block Win32 API calls from Office macros | Audit | **Block** |
+| Block JavaScript or VBScript from launching downloaded executable content | Audit | **Block** |
+| Block execution of potentially obfuscated scripts | Audit | **Block** |
+| Block untrusted and unsigned processes that run from USB | Audit | **Block** |
+| Use advanced protection against ransomware | Audit | **Block** |
+| Block process creations originating from PSExec and WMI commands | Audit | **Block** |
+| Block executable files from running unless they meet a prevalence, age, or trusted list criterion | Audit | **Audit** (noisy, not enough data on one VM) |
+| Block Adobe Reader from creating child processes | Audit | **Block** |
+| Block Office communication application from creating child processes | Audit | **Block** |
+| Block use of copied or impersonated system tools | Audit | **Block** |
+| Block rebooting machine in Safe Mode | Audit | **Block** |
+| Block Webshell creation for Servers | Not configured | Not configured (servers only) |
 
-18 rules in Audit, applied on 22 Dec 2026 (ASR01 Succeeded).
+18 rules in Audit from 22 Dec 2026. After the review on 26 Dec: 17 in Block, 1 in Audit. ASR01 Succeeded after both changes.
 
-**ASR audit review record** (filled in during the trial):
+**ASR audit review record**, from Defender Advanced hunting (`DeviceEvents`, `ActionType startswith "Asr"`, 7 days):
 
 | Rule | Audit events seen | Legitimate or suspicious? | Decision |
 |---|---|---|---|
-| | | | |
+| Block credential stealing from lsass.exe | 3 (22, 24 and 25 Dec), all from `svchost.exe -k LocalSystem...` in `C:\Windows\System32` | Legitimate: a Windows service host, not a user tool | Block |
+| All other rules | 0 | No hits | Block, except the prevalence rule (Audit) |
 
 **Lab limitation:** a real company reviews audit data for weeks across many devices. This lab reviews 3 to 5 days on one VM, which is enough to show the method.
 
@@ -165,6 +168,8 @@ Each pair runs as SYSTEM, 64-bit, signature check off, every hour, assigned to I
 
 **Result:** all three Active, 1 device without issues: the detection scripts ran and found the device healthy.
 
+**Break test (R01):** platform script `BREAK01` ([scripts/tests](../scripts/tests/Break-WindowsUpdateService.ps1)) stopped and disabled the Windows Update service on 26 Dec at 21:22:41. System event 7040 shows Windows set it back to demand start at 21:26:25, before R01's next run, most likely through the Windows Update Medic Service. R01 stays as a backstop for failures Windows does not repair itself. BREAK01's assignment was removed after the test.
+
 ## 8. Win32 apps
 
 APP01 7-Zip (MSI) and APP02 Notepad++ (EXE), both installed on the pilot device. See [docs/win32-apps.md](win32-apps.md).
@@ -174,3 +179,16 @@ APP01 7-Zip (MSI) and APP02 Notepad++ (EXE), both installed on the pilot device.
 Microsoft's safe test (the EICAR test file, or the evaluation simulations in the Defender portal), run only on the isolated lab VM. The incident is investigated, classified as a test, resolved and written up as a one-page incident report.
 
 **Result:** EICAR test on 22 Dec 2026, quarantined in seconds, case created about a minute later, closed as Benign Positive: Security testing. See [docs/incident-report.md](incident-report.md).
+
+## 10. Access: `CA05 Require compliant Windows device`
+
+Conditional Access, from Project 4. Targets the pilot user on Windows, all resources, grant: require a compliant device. Break-glass accounts excluded.
+
+| Phase | Dates | Result |
+|---|---|---|
+| Report-only | 22 to 29 Dec 2026 | Compliant device: Report-only Success |
+| On | From 29 Dec 2026 | Unmanaged Windows PC blocked (error 53000, CA05 Failure). Compliant VM allowed. |
+
+## 11. Configuration export
+
+[`scripts/Export-IntuneConfig.ps1`](../scripts/Export-IntuneConfig.ps1) exports every policy above to [`intune-export/`](../intune-export) as JSON, with assignments shown by group name. IDs, timestamps, the tenant ID and secret values are removed before anything is written. The final export holds 16 files.

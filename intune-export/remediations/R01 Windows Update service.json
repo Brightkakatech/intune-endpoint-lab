@@ -1,0 +1,33 @@
+{
+  "publisher": "Bright Kaka",
+  "displayName": "R01 Windows Update service",
+  "description": "Detects a stopped or disabled Windows Update service and restores it",
+  "detectionScriptContent": "PCMKLlNZTk9QU0lTCiAgICBEZXRlY3RzIHdoZXRoZXIgdGhlIFdpbmRvd3MgVXBkYXRlIHNlcnZpY2UgaGFzIGJlZW4gZGlzYWJsZWQuCgouREVTQ1JJUFRJT04KICAgIElmIHRoZSBXaW5kb3dzIFVwZGF0ZSBzZXJ2aWNlICh3dWF1c2VydikgaXMgZGlzYWJsZWQsIHRoZSBkZXZpY2Ugc2lsZW50bHkKICAgIHN0b3BzIGluc3RhbGxpbmcgc2VjdXJpdHkgdXBkYXRlcy4gSXRzIG5vcm1hbCBzdGFydCB0eXBlIGlzIE1hbnVhbAogICAgKGl0IHN0YXJ0cyBvbiBkZW1hbmQpLCBzbyBvbmx5ICJEaXNhYmxlZCIgaXMgdHJlYXRlZCBhcyBhIHByb2JsZW0uCgogICAgRXhpdCBjb2RlcyAodXNlZCBieSBJbnR1bmUgUmVtZWRpYXRpb25zKToKICAgICAgMCA9IGNvbXBsaWFudCwgbm90aGluZyB0byBkbwogICAgICAxID0gcHJvYmxlbSBmb3VuZCwgSW50dW5lIHJ1bnMgdGhlIHJlbWVkaWF0aW9uIHNjcmlwdAoKICAgIFdyaXR0ZW4gZm9yIFdpbmRvd3MgUG93ZXJTaGVsbCA1LjEsIHdoaWNoIGlzIHdoYXQgSW50dW5lIHVzZXMgb24gZGV2aWNlcy4KIz4KCiRzZXJ2aWNlTmFtZSA9ICd3dWF1c2VydicKCiRzZXJ2aWNlID0gR2V0LVNlcnZpY2UgLU5hbWUgJHNlcnZpY2VOYW1lIC1FcnJvckFjdGlvbiBTaWxlbnRseUNvbnRpbnVlCgppZiAoLW5vdCAkc2VydmljZSkgewogICAgV3JpdGUtT3V0cHV0ICJOb24tY29tcGxpYW50OiB0aGUgV2luZG93cyBVcGRhdGUgc2VydmljZSAoJHNlcnZpY2VOYW1lKSB3YXMgbm90IGZvdW5kLiIKICAgIGV4aXQgMQp9CgppZiAoJHNlcnZpY2UuU3RhcnRUeXBlIC1lcSAnRGlzYWJsZWQnKSB7CiAgICBXcml0ZS1PdXRwdXQgIk5vbi1jb21wbGlhbnQ6IHRoZSBXaW5kb3dzIFVwZGF0ZSBzZXJ2aWNlIGlzIGRpc2FibGVkLiIKICAgIGV4aXQgMQp9CgpXcml0ZS1PdXRwdXQgIkNvbXBsaWFudDogdGhlIFdpbmRvd3MgVXBkYXRlIHNlcnZpY2Ugc3RhcnQgdHlwZSBpcyAkKCRzZXJ2aWNlLlN0YXJ0VHlwZSkuIgpleGl0IDAK",
+  "remediationScriptContent": "PCMKLlNZTk9QU0lTCiAgICBSZS1lbmFibGVzIHRoZSBXaW5kb3dzIFVwZGF0ZSBzZXJ2aWNlLgoKLkRFU0NSSVBUSU9OCiAgICBTZXRzIHRoZSBXaW5kb3dzIFVwZGF0ZSBzZXJ2aWNlICh3dWF1c2VydikgYmFjayB0byBpdHMgZGVmYXVsdCBzdGFydCB0eXBlCiAgICAoTWFudWFsKSBhbmQgc3RhcnRzIGl0LiBSdW5zIGFzIFNZU1RFTSB3aGVuIGRlcGxveWVkIHRocm91Z2ggSW50dW5lLgoKICAgIEV4aXQgY29kZXM6CiAgICAgIDAgPSBmaXhlZAogICAgICAxID0gdGhlIGZpeCBmYWlsZWQgKHNob3duIGFzICJmYWlsZWQiIGluIHRoZSBJbnR1bmUgcmVwb3J0KQoKICAgIFdyaXR0ZW4gZm9yIFdpbmRvd3MgUG93ZXJTaGVsbCA1LjEuCiAgICBUZXN0IG9ubHkgaW4gdGhlIGxhYiBWTSwgbmV2ZXIgb24geW91ciBvd24gbGFwdG9wLgojPgoKJHNlcnZpY2VOYW1lID0gJ3d1YXVzZXJ2JwoKdHJ5IHsKICAgIFNldC1TZXJ2aWNlIC1OYW1lICRzZXJ2aWNlTmFtZSAtU3RhcnR1cFR5cGUgTWFudWFsIC1FcnJvckFjdGlvbiBTdG9wCiAgICBTdGFydC1TZXJ2aWNlIC1OYW1lICRzZXJ2aWNlTmFtZSAtRXJyb3JBY3Rpb24gU3RvcAogICAgV3JpdGUtT3V0cHV0ICJSZW1lZGlhdGVkOiB0aGUgV2luZG93cyBVcGRhdGUgc2VydmljZSB3YXMgc2V0IHRvIE1hbnVhbCBhbmQgc3RhcnRlZC4iCiAgICBleGl0IDAKfQpjYXRjaCB7CiAgICBXcml0ZS1PdXRwdXQgIlJlbWVkaWF0aW9uIGZhaWxlZDogJCgkXy5FeGNlcHRpb24uTWVzc2FnZSkiCiAgICBleGl0IDEKfQo=",
+  "runAsAccount": "system",
+  "enforceSignatureCheck": false,
+  "runAs32Bit": false,
+  "roleScopeTagIds": [
+    "0"
+  ],
+  "isGlobalScript": false,
+  "highestAvailableVersion": null,
+  "deviceHealthScriptType": "deviceHealthScript",
+  "detectionScriptParameters": [],
+  "remediationScriptParameters": [],
+  "assignments": [
+    {
+      "runRemediationScript": false,
+      "target": {
+        "@odata.type": "#microsoft.graph.groupAssignmentTarget",
+        "deviceAndAppManagementAssignmentFilterId": "00000000-0000-0000-0000-000000000000",
+        "deviceAndAppManagementAssignmentFilterType": "none",
+        "groupName": "Intune-Pilot-Devices"
+      },
+      "runSchedule": {
+        "@odata.type": "#microsoft.graph.deviceHealthScriptHourlySchedule",
+        "interval": 1
+      }
+    }
+  ]
+}

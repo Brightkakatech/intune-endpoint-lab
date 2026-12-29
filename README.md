@@ -1,6 +1,6 @@
 # Intune and Defender Endpoint Lab
 
-> **Status: in progress.** Stages 1 to 5 are built and tested. Still to come: ASR rules moved from Audit to Block after review, Conditional Access CA05 switched on after its report-only period, and the configuration exported as code.
+> **Status: complete.** All six stages are built and tested, Conditional Access CA05 is enforced, and the Intune configuration is exported to this repository as code.
 
 ## Summary
 
@@ -154,17 +154,37 @@ Every policy is assigned to the pilot group first, the same approach as the Cond
 
    ![Device onboarded in Defender](docs/screenshots/05-30-defender-device-onboarded.png)
 
-3. **ASR01 attack surface reduction rules:** 18 rules in **Audit**, so they log what they would block without breaking anything. They move to Block after the audit events are reviewed.
+3. **ASR01 attack surface reduction rules:** 18 rules in **Audit** first, so they log what they would block without breaking anything.
 
    ![ASR01 rules in Audit](docs/screenshots/05-29-asr01-audit-review.png)
 
-4. **Simulated threat.** I saved the EICAR test file on the device as Alice. Defender quarantined it within seconds and a case appeared in the portal about a minute later. I triaged it and closed it as **Benign Positive: Security testing** with a written reason. The full write-up is in [docs/incident-report.md](docs/incident-report.md).
+4. **Audit review, then Block.** After several days I queried the audit events in Defender Advanced hunting:
+
+   ```kusto
+   DeviceEvents
+   | where Timestamp > ago(7d)
+   | where ActionType startswith "Asr"
+   | summarize Events = count(), Files = make_set(FileName, 10), LastSeen = max(Timestamp) by ActionType
+   | order by Events desc
+   ```
+
+   Only one rule fired: the LSASS credential theft rule, 3 events on 22, 24 and 25 Dec. All three came from `svchost.exe -k LocalSystem...` in `C:\Windows\System32`, a Windows service host, not a user tool. I judged them legitimate. No other rule logged anything.
+
+   | Audit summary | LSASS events in detail |
+   |---|---|
+   | ![ASR audit summary](docs/screenshots/05-47-asr-audit-summary.png) | ![LSASS detail](docs/screenshots/05-48-asr-lsass-detail.png) |
+
+   **Decision:** 17 rules to **Block**. The prevalence, age or trusted list rule stays in **Audit**, because it is known to be noisy and one VM is not enough data to trust it. The Webshell rule stays Not configured, because it is for servers. ASR01 reported Succeeded again after the change.
+
+   ![ASR01 Block review](docs/screenshots/05-49-asr-block-review.png)
+
+5. **Simulated threat.** I saved the EICAR test file on the device as Alice. Defender quarantined it within seconds and a case appeared in the portal about a minute later. I triaged it and closed it as **Benign Positive: Security testing** with a written reason. The full write-up is in [docs/incident-report.md](docs/incident-report.md).
 
    | Case in the portal | Closed with a reason |
    |---|---|
    | ![Defender case](docs/screenshots/05-32-defender-incident.png) | ![Case closed](docs/screenshots/05-35-incident-closed.png) |
 
-### Stage 5: Apps, remediations and access
+### Stage 5: Apps, updates, remediations and access
 
 1. **Win32 apps.** 7-Zip (MSI, detected by product code) and Notepad++ (EXE, detected by its program file) were packaged with the Win32 Content Prep Tool, with installer signatures and hashes recorded first. Both installed silently as Required apps. Details in [docs/win32-apps.md](docs/win32-apps.md).
 
@@ -174,9 +194,68 @@ Every policy is assigned to the pilot group first, the same approach as the Cond
 
    ![Remediations active](docs/screenshots/05-38-remediations-active.png)
 
-3. **CA05 Require compliant Windows device**, in **report-only** first. It targets the pilot user on Windows, for all resources, and excludes the break-glass accounts. Alice's first sign-in to Office from the compliant device shows "Report-only: Success": the policy would have let her in.
+3. **Break test for R01.** A healthy device only proves the detection script runs. To prove the fix, I wrote [Break-WindowsUpdateService.ps1](scripts/tests/Break-WindowsUpdateService.ps1) and deployed it once as platform script **BREAK01**. It stops the Windows Update service, sets it to Disabled and logs both states.
+
+   | BREAK01 assigned | BREAK01 succeeded |
+   |---|---|
+   | ![BREAK01 review](docs/screenshots/05-45-break01-review.png) | ![BREAK01 succeeded](docs/screenshots/05-50-break01-succeeded.png) |
+
+   The log on the device shows the break worked:
+
+   ```
+   2026-12-26T21:22:40 Before: Status=Running StartType=Manual
+   2026-12-26T21:22:41 After: Status=Stopped StartType=Disabled. Waiting for R01.
+   ```
+
+   ![BREAK01 log on the VM](docs/screenshots/05-46-break01-log-on-vm.png)
+
+   **Windows repaired it before R01 could.** System event 7040 shows the service set to disabled at 21:22:41 and back to demand start at **21:26:25**, 3 minutes 44 seconds later. R01 had not run in between, so this was Windows itself, most likely the Windows Update Medic Service, which exists to undo exactly this kind of change.
+
+   ![Event 7040: disabled, then restored](docs/screenshots/05-51-wuauserv-self-healed.png)
+
+   R01 stays assigned as a backstop for the cases Windows does not repair on its own. BREAK01's assignment was removed after the test, and the script is kept in `scripts/tests/` so the test can be repeated.
+
+4. **Update rings.** UPD01 Pilot ring (no deferral, 2 day deadlines) is assigned to `Intune-Pilot-Devices`. UPD02 Broad ring (7 day quality and 60 day feature deferral) is built but not assigned, because the lab has one device. Settings are in the [policy plan](docs/endpoint-policy-plan.md#4-update-rings).
+
+   | UPD01 Pilot ring | UPD02 Broad ring |
+   |---|---|
+   | ![UPD01](docs/screenshots/05-43-upd01-pilot-ring-review.png) | ![UPD02](docs/screenshots/05-44-upd02-broad-ring-review.png) |
+
+5. **CA05 Require compliant Windows device**, in **report-only** first. It targets the pilot user on Windows, for all resources, and excludes the break-glass accounts. Alice's first sign-in to Office from the compliant device shows "Report-only: Success": the policy would have let her in.
 
    ![CA05 report-only result](docs/screenshots/05-28-ca05-report-only-success.png)
+
+6. **CA05 enforced.** After a week in report-only with no unexpected results, I switched CA05 **On**.
+
+   ![CA05 On](docs/screenshots/05-52-ca05-on.png)
+
+   Then the real test. Alice signed in from a Windows PC that is not enrolled in Intune, in a private browser window: **blocked**, error 53000, device state Unregistered. The sign-in log shows why: CA01 (MFA) passed, CA05 failed on RequireCompliantDevice. On the enrolled, compliant VM she went straight in.
+
+   | Unmanaged PC: blocked | Sign-in log |
+   |---|---|
+   | ![Blocked with error 53000](docs/screenshots/05-53-t7-unmanaged-blocked.png) | ![CA05 Failure](docs/screenshots/05-54-t7-signin-log.png) |
+
+   ![Compliant VM: allowed](docs/screenshots/05-55-t7-compliant-allowed.png)
+
+### Stage 6: Configuration as code
+
+**Goal:** every policy can be reviewed, compared and rebuilt from Git, not only from the portal.
+
+[scripts/Export-IntuneConfig.ps1](scripts/Export-IntuneConfig.ps1) reads the tenant through Microsoft Graph with read-only scopes and writes one JSON file per policy into [intune-export/](intune-export): compliance, configuration and security policies, update rings, platform scripts, remediations with their scripts, Win32 apps, the Autopilot profile and the notification template, each with its assignments.
+
+Before writing, it cleans every file so it is safe to publish:
+
+* IDs, timestamps and version numbers are removed, so a re-export only shows real changes
+* group IDs are replaced with group names, so assignments are readable
+* the tenant ID is replaced with a placeholder
+* secret values and the Defender onboarding blob are replaced with `[REDACTED]`
+* Microsoft's built-in sample scripts are skipped
+
+```powershell
+./scripts/Export-IntuneConfig.ps1 -OutputPath ./intune-export
+```
+
+The final export holds 16 files, one for each policy, script, app and profile in this lab.
 
 ## Results
 
@@ -189,11 +268,17 @@ Every policy is assigned to the pilot group first, the same approach as the Cond
 | FIX01 on a protected drive | Changes nothing | Pass (second log entry) |
 | BSL01 | Applied after review | Applied, 2 settings fail on the VM (known limitation) |
 | EDR01 | Device in Defender inventory | Pass |
-| ASR01 | 18 rules in Audit | Pass |
+| ASR01 audit review | Events reviewed before Block | Pass, 3 LSASS events, all from svchost |
+| ASR01 | 17 rules in Block, 1 in Audit | Pass, Succeeded after the change |
 | EICAR test | Quarantined, case created, case closed | Pass, case in about a minute |
 | APP01 and APP02 | Installed silently | Pass |
 | R01 to R03 | Run hourly, report healthy device | Pass |
+| Break test (BREAK01) | Update service disabled, then repaired | Disabled as planned. Windows repaired it in 3 min 44 s, before R01 ran |
+| UPD01 | Pilot ring on the pilot device | Pass |
 | CA05 report-only | Compliant device would be allowed | Pass |
+| CA05 enforced, unmanaged PC | Blocked | Pass, error 53000 |
+| CA05 enforced, compliant VM | Allowed | Pass |
+| Configuration export | Every policy in Git, no secrets | Pass, 16 files |
 
 ## What broke and what I learned
 
@@ -203,6 +288,7 @@ Every policy is assigned to the pilot group first, the same approach as the Cond
 - **Windows encrypted the drive before the policy arrived.** Automatic device encryption left the drive half done, with the wrong method and no protector, and the BitLocker policy reported success while the drive stayed unprotected. The encryption report's status details showed the real cause. FIX01 fixes only that exact state, so it is safe to leave assigned.
 - **A mounted ISO stopped BitLocker from starting.** After FIX01 decrypted the drive, encryption still did not begin. The Windows install ISO was still attached to the VM's DVD drive, and BitLocker will not start while bootable media is present. Removing it was enough.
 - **Compliance looked wrong until a restart.** CMP01 kept showing BitLocker as not compliant after the drive was encrypted. That check comes from Device Health Attestation, which is only measured at boot. One restart and a sync fixed it.
+- **The break test was undone by Windows.** I disabled the Windows Update service to watch R01 fix it, and Windows restored it within four minutes on its own. That is good news for the device and a lesson for testing: a remediation has to be tested against a failure that the operating system does not already repair. I documented the result instead of fighting Windows' own protection.
 - **The baseline changed the user's sign-in.** BSL01's 14 character minimum made Alice's old PIN invalid, so she had to create a new one at her next sign-in. In a real rollout, users would be told before the baseline reaches them.
 
 ## Known limitations
@@ -210,11 +296,15 @@ Every policy is assigned to the pilot group first, the same approach as the Cond
 - **BSL01 on a VM:** 2 settings fail with error 65000, Enable Virtualization Based Security and Hypervisor Enforced Code Integrity. VBS runs in the VM after turning on nested virtualization, but the baseline asks for DMA protection and a UEFI lock, which a Hyper-V guest cannot provide (Kernel DMA Protection: Off). On physical hardware these apply. In production, VMs would get an assignment filter and a documented exception rather than a weaker baseline for every device. Credential Guard is not applicable, because the VM runs Windows 11 Pro.
 - **One device:** policies are tested on a single VM. The broad update ring is designed but not assigned.
 - **Short ASR review:** a few days of audit data on one device, enough to show the method.
-- **Remediations only proven on a healthy device so far:** all three report "without issues". A deliberate break test is still to come.
+- **R01's fix not seen in action:** the break test showed Windows repairs a disabled update service on its own before R01's next run. R01's fix script would need a failure Windows leaves alone to show its own result.
 
 ## Teardown
 
-_Added at the end._
+1. In Conditional Access, set CA05 to Off, so nobody is locked out when the device goes.
+2. In Intune, retire and delete BK-W11-60085, then delete its Autopilot registration.
+3. Remove the assignments from every policy, app and script, then delete them. The JSON in `intune-export/` keeps a record of each one.
+4. In Defender, offboard the device, or let it age out of the inventory once it stops reporting.
+5. Delete the Hyper-V VM and its virtual disk on the host.
 
 ## Repository layout
 
@@ -230,9 +320,11 @@ docs/
   screenshots/              evidence for each stage
 scripts/
   New-LabVM.ps1             builds the Hyper-V lab VM with a virtual TPM
+  Export-IntuneConfig.ps1   exports every policy to intune-export/ (read only, sanitised)
   fixes/                    one-off fixes deployed as platform scripts
   remediations/             detection and fix script pairs
-intune-export/              exported Intune configuration (sanitised)
+  tests/                    break scripts used to test the remediations
+intune-export/              exported Intune configuration, one JSON file per policy
 ```
 
 ## Author
