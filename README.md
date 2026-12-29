@@ -1,7 +1,5 @@
 # Intune and Defender Endpoint Lab
 
-> **Status: complete.** All six stages are built and tested, Conditional Access CA05 is enforced, and the Intune configuration is exported to this repository as code.
-
 ## Summary
 
 BrightKaka Tech is a fictional company used for my labs. This project manages and secures its Windows devices entirely from the cloud with Microsoft Intune and Microsoft Defender:
